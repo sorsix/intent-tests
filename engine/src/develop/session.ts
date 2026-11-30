@@ -1302,10 +1302,8 @@ export class DevelopSession {
         );
       });
       this.runner = new StepRunner(page, this.testContext, {});
-      this.view = new PageView(page, async (frame) => {
-        this.emit({ event: 'frame', ...frame });
-        await this.drained();
-      });
+      this.runner.onTab = (tab) => this.followTab(tab);
+      this.view = this.pageView(page);
       const test = loaded?.parsed;
       if (test?.session) await this.logIn(test.session, page, baseURL);
       if (test?.seed) await this.seed(test);
@@ -1408,6 +1406,27 @@ export class DevelopSession {
         await context.close().catch(() => undefined);
       }
     }
+  }
+
+  /** The screencast and input channel of a page. */
+  private pageView(page: Page): PageView {
+    return new PageView(page, async (frame) => {
+      this.emit({ event: 'frame', ...frame });
+      await this.drained();
+    });
+  }
+
+  /** A tab step moved the steps to another tab: the screencast, input and recorder follow it. */
+  private async followTab(tab: Page): Promise<void> {
+    if (tab === this.page) return;
+    const recorder = this.recorder;
+    this.recorder = null;
+    await recorder?.stop().catch(() => undefined);
+    await this.view?.close();
+    this.page = tab;
+    this.view = this.pageView(tab);
+    if (this.screencast) await this.view.startScreencast(this.screencast);
+    if (this.recordingWanted) await this.startRecorder();
   }
 
   /** Seed cleanup, recorder, screencast and context; the browser and web server stay unless `stop` closes them. */

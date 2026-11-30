@@ -88,6 +88,22 @@ A block is used in four ways:
   ends, before the seed is cleaned up. A step's report says which window it ran in. Session blocks themselves can't
   switch windows, and develop mode does not support it yet.
 
+### Tabs
+
+A link with `target="_blank"` (or a page that calls `window.open`) opens a new tab in the same window, logged in as
+the same user. Steps stay in the tab they ran in until the test moves on with `switch to the new tab`, usually right
+after the step that opened it:
+
+```markdown
+7. click the "See more..." link in the "Clinic Session Info" dialog
+8. switch to the new tab
+9. expect the page shows "Session Details" within 15 seconds
+```
+
+"The new tab" is the one tab of the window the steps have not been in yet. The step waits up to 10 seconds for a tab
+that is still opening, and fails when there is none or more than one. `switch back to the first tab` returns to the tab the window started in, as it was left; the new
+tab stays open. With `switch to window`, each window has its own tabs. In develop mode the view follows the tab.
+
 ## Steps
 
 | Step | Example |
@@ -106,6 +122,8 @@ A block is used in four ways:
 | `use "<block>"` | `use "book the first free slot"` |
 | `switch to session "<block>"` | `switch to session "log in as radiologist"` |
 | `switch to window "<block>"` | `switch to window "log in as second radiologist"` |
+| `switch to the new tab` | after a click on a link that opens a new tab |
+| `switch back to the first tab` (or `switch to the first tab`) | back to the tab the window started in |
 | `call <METHOD> "<path>" [and save "<field>" as "<name>"]` | `call POST "/app/api/jobs/run" and save "data.id" as "jobId"` |
 
 - Verbs are case-insensitive. A *target* is free text describing the element as a user would; quote the visible

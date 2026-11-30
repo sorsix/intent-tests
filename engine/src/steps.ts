@@ -99,6 +99,8 @@ const KINDS: Record<ResolveKind, ElementKind[]> = {
 
 /** How long an `upload` step waits for the file picker after clicking its target. */
 const FILE_CHOOSER_TIMEOUT_MS = 5000;
+/** How long `switch to the new tab` waits for a tab that is still opening. */
+const NEW_TAB_TIMEOUT_MS = 10_000;
 
 const NONE = 'none';
 /** How long a held drag waits for the page to uncover the drop slot before the step fails. */
@@ -263,12 +265,57 @@ export class StepRunner {
   openWindow?: (session: string) => Promise<Page>;
   /** The test's own session, the name of its first window. */
   firstWindow?: string;
+  /** Called when a tab step moves the steps to another tab (develop mode moves its view and recorder along). */
+  onTab?: (page: Page) => Promise<void>;
+  /** Each window's first tab, for `switch back to the first tab`. */
+  private firstTabs: Page[] = [];
 
   constructor(page: Page, testInfo: StepTestInfo, seedVars: Record<string, string> = {}) {
     this.page = page;
     this.testInfo = testInfo;
     this.seedVars = seedVars;
     this.watch(page);
+    this.firstTabs.push(page);
+  }
+
+  /**
+   * `switch to the new tab` / `switch back to the first tab`. The new tab is the one open tab of this window that the
+   * steps have not been in yet (it may still be opening): none or several fail, the step never guesses which was meant.
+   * The tabs the steps have been in are the ones `watch` tracks.
+   */
+  private async switchTab(which: 'new' | 'first', rec: StepRecord): Promise<void> {
+    const context = this.page.context();
+    let tab: Page | undefined;
+    if (which === 'first') {
+      tab = this.firstTabs.find((t) => t.context() === context);
+      if (!tab || tab.isClosed()) throw new StepFailure('The first tab of this window was closed');
+      if (tab === this.page) throw new StepFailure('The steps are already in the first tab');
+    } else {
+      const opened = () => context.pages().filter((t) => !this.inFlight.has(t) && !t.isClosed());
+      const deadline = Date.now() + NEW_TAB_TIMEOUT_MS;
+      while (opened().length === 0 && Date.now() < deadline)
+        await this.page.waitForTimeout(config.pollIntervalMs);
+      // One more look: a step that opens two tabs at once must not count as having opened the first one alone.
+      await this.page.waitForTimeout(config.pollIntervalMs);
+      const tabs = opened();
+      if (tabs.length === 0)
+        throw new StepFailure(
+          `No new tab opened: every tab of this window has been switched to already (waited ${NEW_TAB_TIMEOUT_MS / 1000}s)`,
+        );
+      if (tabs.length > 1)
+        throw new StepFailure(
+          `${tabs.length} new tabs are open (${tabs.map((t) => pagePath(t.url())).join(', ')}), so "the new tab" is ambiguous`,
+        );
+      tab = tabs[0];
+    }
+    if (!this.inFlight.has(tab)) this.watch(tab);
+    await tab.waitForLoadState('domcontentloaded').catch(() => undefined);
+    this.page = tab;
+    if (this.windows.size) this.windows.set(this.window ?? this.firstWindow!, tab);
+    await tab.bringToFront();
+    await this.onTab?.(tab);
+    await this.settle();
+    rec.outcome = `now in the ${which} tab (${pagePath(tab.url())})`;
   }
 
   /** The current window's API calls still in flight: a background window's polling never holds up a step. */
@@ -299,6 +346,7 @@ export class StepRunner {
     if (!page) {
       page = await this.openWindow(session);
       this.watch(page);
+      this.firstTabs.push(page);
       this.windows.set(session, page);
     }
     this.page = page;
@@ -580,6 +628,9 @@ export class StepRunner {
       }
       case 'window':
         await this.switchWindow(step.session, rec);
+        return;
+      case 'tab':
+        await this.switchTab(step.tab, rec);
         return;
       case 'call': {
         // 30 s like seed calls: API helpers and manual job triggers are slower than the UI action timeout. Server
@@ -1233,7 +1284,8 @@ export class StepRunner {
       const what = [];
       if (writes) what.push(`${writes} saving request(s): ${writeUrls.slice(0, 2).join(', ')}`);
       if (pagePath(page.url()) !== pagePath(before.url)) what.push(`URL now ${page.url()}`);
-      if (page.context().pages().length !== before.tabs) what.push('a tab opened');
+      if (page.context().pages().length !== before.tabs)
+        what.push('a tab opened ("switch to the new tab" continues there)');
       const now = await layers();
       if (now !== before.layers) what.push(`dialogs/menus ${before.layers} → ${now}`);
       if (container && clicked?.text) {

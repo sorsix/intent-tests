@@ -290,22 +290,37 @@ export function collectElements(opts?: { drag?: boolean }): Snapshot {
   // "more" menu, the "Manage Deferral" date, a postcode search) render in an overlay outside it; while it's open it's
   // what can be clicked, so it's the root then. Only an overlay with controls counts (not a tooltip), and only one opened
   // after the dialog (not the dialog's own pane).
+  const hasControls = (m: Element) =>
+    visible(m) &&
+    // (the date picker's arrows and days are divs with a tabindex; autocomplete options have tabindex="-1")
+    !!m.querySelector(
+      'button, a[href], [role="button"], [role="menuitem"], [role="option"], [role="gridcell"], [tabindex]:not([tabindex="-1"])',
+    );
   const popup = dialog
     ? queryAll(document, '[role="menu"], .cdk-overlay-pane')
         .filter(
           (m) =>
-            visible(m) &&
+            hasControls(m) &&
             !dialog.contains(m) &&
             !m.contains(dialog) &&
-            !!(dialog.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-            // (the date picker's arrows and days are divs with a tabindex; autocomplete options have tabindex="-1")
-            !!m.querySelector(
-              'button, a[href], [role="button"], [role="menuitem"], [role="option"], [role="gridcell"], [tabindex]:not([tabindex="-1"])',
-            ),
+            !!(dialog.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING),
         )
         .pop()
     : null;
   const root = popup || dialog || document.body;
+  // The same kind of overlay opened straight from the page (a time picker next to a form field, an autocomplete's
+  // suggestions) is named the same way, so "the OK button in the open calendar" reads the same with or without a dialog.
+  // It is not the root: such an overlay usually has no backdrop, and the page's fields stay usable behind it. A pane
+  // that holds a dialog is that dialog, not a pop-up; menus are named by their role further down.
+  const pagePopup = dialog
+    ? null
+    : queryAll(document, '.cdk-overlay-pane')
+        .filter(
+          (m) =>
+            hasControls(m) && !m.querySelector('dialog, [role="dialog"], [role="alertdialog"]'),
+        )
+        .pop() || null;
+  const openPopup = popup || pagePopup;
 
   const headingOf = (container: Element | null) => {
     if (!container) return '';
@@ -902,10 +917,10 @@ export function collectElements(opts?: { drag?: boolean }): Snapshot {
     } else if (!name && groupLabelOf(el)) {
       // only for controls without a label of their own
       item.section = `field "${groupLabelOf(el)}"`;
-    } else if (popup && popup.contains(el) && !el.closest('[role="menu"]')) {
-      // A pop-up opened from a dialog (a date picker's calendar): its own header row and the page's headings behind the
-      // dialog don't name it ("in page header (Arriving for your appointment)" made the model doubt "in the calendar").
-      item.section = popup.querySelector('.calendar, [role="grid"]')
+    } else if (openPopup && openPopup.contains(el) && !el.closest('[role="menu"]')) {
+      // A pop-up opened from a dialog or the page (a date picker's calendar): its own header row and the page's headings
+      // don't name it ("in page header (Arriving for your appointment)" made the model doubt "in the calendar").
+      item.section = openPopup.querySelector('.calendar, [role="grid"]')
         ? 'open calendar'
         : 'open pop-up';
     } else if (el.closest('[role="menu"]')) {

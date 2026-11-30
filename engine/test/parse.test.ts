@@ -98,6 +98,10 @@ describe('parseStep', () => {
       kind: 'window',
       session: 'log in as second radiologist',
     });
+    for (const t of ['switch to the new tab', 'Switch to new tab'])
+      assert.deepEqual(parseStep(t), { kind: 'tab', tab: 'new' });
+    for (const t of ['switch back to the first tab', 'switch to the first tab'])
+      assert.deepEqual(parseStep(t), { kind: 'tab', tab: 'first' });
     assert.deepEqual(parseStep('Switch To Window "log in as nurse"'), {
       kind: 'window',
       session: 'log in as nurse',
@@ -152,6 +156,11 @@ describe('parseStep', () => {
     assert.throws(() => parseStep('fill username'), /fill needs a quoted value/);
     assert.throws(() => parseStep('select Public in insurance'), /select needs the form/);
     assert.throws(() => parseStep('call FETCH "/x"'), /call needs the form/);
+    for (const step of ['switch to the second tab', 'switch back to the previous tab'])
+      assert.throws(
+        () => parseStep(step, 'f.md:7'),
+        /^ParseError: f\.md:7: a tab switch is written: switch to the new tab .* or switch back to the first tab$|f\.md:7: a tab switch is written/,
+      );
     for (const step of ['switch to window', 'switch to window log in as nurse'])
       assert.throws(
         () => parseStep(step, 'f.md:7'),

@@ -27,6 +27,11 @@ export type Step =
    * first window. Earlier windows stay open, so their pages keep running (websockets, polling) in the background.
    */
   | { kind: 'window'; session: string }
+  /**
+   * Continue in another tab of the current window: `new` is the one tab the steps have not been in yet (opened by a link with
+   * `target="_blank"`, `window.open`), `first` the tab the window started in. Tabs share the window's login.
+   */
+  | { kind: 'tab'; tab: 'new' | 'first' }
   /** A non-UI HTTP request sent with the current session's cookies (e.g. to trigger a background job). */
   | { kind: 'call'; method: string; path: string; save?: { field: string; name: string } };
 
@@ -99,7 +104,7 @@ export class ParseError extends Error {}
 
 // One line: the dashboard's Features guide check reads this declaration (dashboard/frontend/scripts/features-sources.test.mjs).
 // prettier-ignore
-export const VERBS = 'optionally <step>, open, click, fill … with "…", select "…" in …, check, uncheck, drag … to …, upload "<file>" to …, press, expect … [within N seconds], wait N seconds, use "<steps name>", switch to session "<steps name>", switch to window "<steps name>", call <METHOD> "<path>" [and save "<field>" as "<name>"]';
+export const VERBS = 'optionally <step>, open, click, fill … with "…", select "…" in …, check, uncheck, drag … to …, upload "<file>" to …, press, expect … [within N seconds], wait N seconds, use "<steps name>", switch to session "<steps name>", switch to window "<steps name>", switch to the new tab, switch back to the first tab, call <METHOD> "<path>" [and save "<field>" as "<name>"]';
 
 /**
  * The positive statement behind an `expect <thing> is not shown|visible|displayed|listed`, or null for any other
@@ -287,6 +292,13 @@ export function parseStep(
   if (/^switch\s+to\s+window\b/i.test(t))
     throw new ParseError(
       `${where}: switch to window needs the form: switch to window "<steps name>", e.g. switch to window "log in as second radiologist"`,
+    );
+  if (/^switch\s+to\s+(?:the\s+)?new\s+tab$/i.test(t)) return { kind: 'tab', tab: 'new' };
+  if (/^switch\s+(?:back\s+)?to\s+(?:the\s+)?first\s+tab$/i.test(t))
+    return { kind: 'tab', tab: 'first' };
+  if (/^switch\s+(?:back\s+)?to\b.*\btab$/i.test(t))
+    throw new ParseError(
+      `${where}: a tab switch is written: switch to the new tab (the tab a step opened) or switch back to the first tab`,
     );
   if (
     (m = t.match(

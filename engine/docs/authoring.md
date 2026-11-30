@@ -47,6 +47,7 @@ refs: C1234
 | `wait N seconds` | `wait 2 seconds` (avoid; prefer `expect … within`) |
 | `use "<block>"` | `use "book the first free slot"` |
 | `switch to session "<block>"` | `switch to session "log in as radiologist"` |
+| `switch to the new tab` / `switch back to the first tab` | after a click on a link that opens a new tab |
 | `call <METHOD> "<path>" [and save "<field>" as "<name>"]` | `call POST "/app/api/jobs/run" and save "data.id" as "jobId"` |
 | `optionally <step>[, only if <condition>]` | `optionally click "Next dates" in the calendar, only if the day "Tue 13" is not shown` |
 
